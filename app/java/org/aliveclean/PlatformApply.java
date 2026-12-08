@@ -46,18 +46,36 @@ public final class PlatformApply {
             // This provider executes the official Settings + selected clock + theme transaction.
             // In particular, classic mode needs more than writing Setting_AodState=0.
             stage="mode";
+            boolean legacyVocabulary=false;
             try(PlatformProvider aod=new PlatformProvider(PROVIDER,0)){
             Bundle result=aod.call(target==2?"set_aod_display_panoramic_mode":target==1?"set_aod_display_inspiration_mode":"set_aod_display_classic_mode",null,null);
-            if(result==null||result.getInt("apiproxy_biz_code",0)>=400)throw new IllegalStateException("ColorOS rejected the AOD mode: "+result);
-            stage="enable";
-            Bundle enabled=aod.call("set_aod_display_open",null,null);
-            if(enabled==null||enabled.getInt("apiproxy_biz_code",0)>=400)throw new IllegalStateException("ColorOS rejected AOD enable: "+enabled);
+            if(result==null){
+                // ColorOS 16 has no panoramic / inspiration / classic route at all: its
+                // AodMachineHelperProvider dex only knows set_aod_display_open, _close,
+                // _always_mode, _timing_mode and _energy_saving_mode. A null Bundle is how
+                // that build answers an unknown method, so fall back to a plain enable
+                // instead of reporting a failure the user cannot act on. The duration mode
+                // is left exactly as the user configured it.
+                legacyVocabulary=true;
+                Bundle open=aod.call("set_aod_display_open",null,null);
+                if(open==null)throw new IllegalStateException("ColorOS rejected AOD enable");
+            }else{
+                if(result.getInt("apiproxy_biz_code",0)>=400)throw new IllegalStateException("ColorOS rejected the AOD mode: "+result);
+                stage="enable";
+                Bundle enabled=aod.call("set_aod_display_open",null,null);
+                if(enabled==null||enabled.getInt("apiproxy_biz_code",0)>=400)throw new IllegalStateException("ColorOS rejected AOD enable: "+enabled);
+            }
             }
             stage="verify";
             int after=settings.secureInt("Setting_AodState",-1);
             int on=settings.secureInt("Setting_AodSwitchEnable",0);
-            if(after!=target||on!=1)throw new IllegalStateException("AOD verification failed: expected="+target+", actual="+after+", enabled="+on);
-            report=new JSONObject().put("ok",true).put("before",before).put("mode",after);
+            if(legacyVocabulary){
+                if(on!=1)throw new IllegalStateException("AOD verification failed: enabled="+on);
+                report=new JSONObject().put("ok",true).put("before",before).put("mode",after).put("legacyVocabulary",true);
+            }else{
+                if(after!=target||on!=1)throw new IllegalStateException("AOD verification failed: expected="+target+", actual="+after+", enabled="+on);
+                report=new JSONObject().put("ok",true).put("before",before).put("mode",after);
+            }
             }
             // A missing vendor battery interface must not undo a successful wallpaper apply.
             try{ColorOsBackgroundPolicy.allow();report.put("backgroundAllowed",true);}
