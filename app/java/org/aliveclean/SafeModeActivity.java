@@ -31,7 +31,7 @@ public final class SafeModeActivity extends Activity {
         page.addView(status);
 
         page.addView(title("全功能试验"));
-        page.addView(paragraph("开启后本机将真正向“系统界面”和“系统框架”注入 Hook，息屏壁纸、锁屏衔接、通知光效才会全部工作。这是本系统上唯一的全功能路径，也是最可能导致系统界面崩溃或开机循环的路径。\n\n60 分钟试验按时间自动到期：到期后自动回到安全模式，不需要任何操作。就算开机异常，等窗口过去再重启一次就恢复，不会永久变砖。"));
+        page.addView(paragraph("开启后本机将真正向“系统界面”和“系统框架”注入 Hook，息屏壁纸、锁屏衔接、通知光效才会全部工作。这是本系统上唯一的全功能路径，也是最可能导致系统界面崩溃或开机循环的路径。\n\n60 分钟试验按表面时间自动到期，到期后自动回到安全模式；同时窗口不跨重启——强制重启或崩溃重启后，开机一律是安全模式。两条保险任意一条成立，系统就回到安全模式，不需要能进系统，也不需要 adb。"));
         trial=button("开启 60 分钟全功能试验");
         page.addView(trial);
         permanent=button("永久开启全功能（风险最高）");
@@ -76,13 +76,16 @@ public final class SafeModeActivity extends Activity {
     /** 60-minute window: long enough to exercise every feature once, short enough that a
      *  boot loop heals itself. */
     private void armTrial(){
-        long until=System.currentTimeMillis()/1000L+60*60;
+        long from=System.currentTimeMillis()/1000L;
+        long until=from+60*60;
         confirm("开启 60 分钟全功能试验",
-                "重启后系统界面与系统框架都会被注入 Hook。若出现反复重启，等 60 分钟窗口过去后再重启一次即自动恢复安全模式。\n\n现在写入？",
+                "本次开机内，系统界面与系统框架都会被注入 Hook，60 分钟后自动回到安全模式。\n\n"
+                +"窗口不跨重启：强制重启、断电或崩溃重启之后，开机一律回到安全模式，必须重新开启。\n\n现在写入？",
                 ()->apply(new String[][]{
                         {HookGate.SAFE_MODE,"0"},
                         {HookGate.FULL,"0"},
-                        {HookGate.FULL_UNTIL,String.valueOf(until)}},"已解锁，重启后生效。"));
+                        {HookGate.FULL_FROM,String.valueOf(from)},
+                        {HookGate.FULL_UNTIL,String.valueOf(until)}},"已解锁，重启后生效；窗口仅在本次开机内有效。"));
     }
 
     private void armPermanent(){
@@ -91,12 +94,14 @@ public final class SafeModeActivity extends Activity {
                 ()->apply(new String[][]{
                         {HookGate.SAFE_MODE,"0"},
                         {HookGate.FULL_UNTIL,"0"},
+                        {HookGate.FULL_FROM,"0"},
                         {HookGate.FULL,"1"}},"已永久解锁，重启后生效。"));
     }
 
     private void armSafe(){
         apply(new String[][]{
                 {HookGate.FULL,"0"},
+                {HookGate.FULL_FROM,"0"},
                 {HookGate.FULL_UNTIL,"0"},
                 {HookGate.SAFE_MODE,"1"}},"已回到安全模式，重启后生效。");
     }
