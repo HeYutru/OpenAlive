@@ -56,20 +56,47 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      - name: 安装 Android SDK / NDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-            ndk;29.0.14206865
+      - name: 准备 Android SDK 与 NDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "使用 SDK: $SDK"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "--- 预装内容 ---"
+          ls "$SDK/platforms" 2>/dev/null || true
+          ls "$SDK/build-tools" 2>/dev/null || true
+          ls "$SDK/ndk" 2>/dev/null || true
+
+          SM=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          echo "sdkmanager: $SM"
+          if [ -n "$SM" ]; then
+            yes | "$SM" --licenses > /dev/null 2>&1 || true
+            for pkg in "platform-tools" "platforms;android-35" "build-tools;35.0.0"; do
+              "$SM" "$pkg" > /dev/null 2>&1 || echo "警告：安装 $pkg 失败，继续"
+            done
+          fi
+
+          NDK=$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$NDK" ] && [ -n "$SM" ]; then
+            echo "无预装 NDK，尝试安装 27.2.12479018"
+            "$SM" "ndk;27.2.12479018" > /dev/null 2>&1 || true
+            NDK=$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -1)
+          fi
+          if [ -z "$NDK" ]; then
+            echo "错误：找不到任何 NDK"
+            exit 1
+          fi
+          echo "使用 NDK: $NDK"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          ls "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/" | grep aarch64-linux-android28-clang && echo "链接器就位"
 
       - name: 编译并签名 APK
         run: |
-          export ANDROID_HOME="$ANDROID_SDK_ROOT"
-          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/29.0.14206865"
-          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          java -version
           python3 tools/build_release.py
 
       - name: 上传 APK
