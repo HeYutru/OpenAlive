@@ -24,8 +24,13 @@ jobs:
             echo "补丁应用成功"
           fi
 
-      - name: 应用门禁加固补丁（试验窗口不跨重启）
+      - name: 检查门禁加固（试验窗口不跨重启）
         run: |
+          if grep -q "persist.openalive.full_from" app/java/org/aliveclean/HookGate.java; then
+            echo "加固已应用（源码直推），跳过补丁"
+            grep -c "full_from" app/java/org/aliveclean/HookGate.java
+            exit 0
+          fi
           base64 -d tools/cos16-gate-hardening.patch.gz.b64 | gunzip > /tmp/hard.patch
           if git apply --reverse --check /tmp/hard.patch 2>/dev/null; then
             echo "加固补丁已应用，跳过"
