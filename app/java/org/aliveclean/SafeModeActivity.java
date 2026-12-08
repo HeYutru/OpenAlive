@@ -42,7 +42,7 @@ public final class SafeModeActivity extends Activity {
         page.addView(fullState);
 
         page.addView(title("安全模式"));
-        page.addView(paragraph("开启时模块不向系统界面注入任何 Hook，只保留壁纸端渲染与模块自身界面。ColorOS 16 上默认开启；只有在全功能模式下才允许关闭。"));
+        page.addView(paragraph("开启时模块不向系统界面注入任何 Hook，只保留壁纸端渲染与模块自身界面。ColorOS 16 上本开关默认关闭；开启后重启生效，是出现异常时的第一道退路。"));
         safeSwitch=toggle();
         safeSwitch.setText("安全模式");
         page.addView(safeSwitch);
@@ -162,14 +162,13 @@ public final class SafeModeActivity extends Activity {
                 :left>0
                     ?"当前：全功能试验中，剩余 "+(left/60)+" 分 "+(left%60)+" 秒，到期自动回落安全模式"
                     :"当前：未开启，系统界面与系统框架不注入");
-        boolean cannotOpenSafeMode=BuildKind.unverifiedVendor()&&!full;
-        safeSwitch.setEnabled(!cannotOpenSafeMode);
+        safeSwitch.setEnabled(true);
         safeState.setText(safe
                 ?"当前：开启，系统界面与系统框架不注入"
                 :"当前：关闭，系统界面与系统框架按门禁注入");
-        if(cannotOpenSafeMode)safeState.append("\nColorOS 16 默认锁定安全模式；先开启上方的全功能试验，本开关才会解锁。");
+        if(!safe)safeState.append("\n关闭后模块会向系统界面与系统框架注入 Hook。出现异常时在本页重新开启即可，进不了系统则设 persist.openalive.hookoff=1 后重启。");
         setControlsEnabled(true);
-        safeSwitch.setEnabled(!cannotOpenSafeMode);
+        safeSwitch.setEnabled(true);
     }
 
     private TextView title(String text){

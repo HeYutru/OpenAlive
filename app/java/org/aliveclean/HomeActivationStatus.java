@@ -34,17 +34,19 @@ final class HomeActivationStatus {
         rootLabel=indicator(row,ui,rootDot,"ROOT 检测中");
         row.setOnClickListener(v->start(true));
         screen.addView(row,new LinearLayout.LayoutParams(-1,-2));
-        if(BuildKind.unverifiedVendor()){
+        if(BuildKind.colorOs16()||BuildKind.unverifiedVendor()){
             TextView notice=new TextView(activity);
             notice.setTextSize(12);notice.setTextColor(0xffe0a34d);
             notice.setPadding(dp(24),dp(2),dp(24),dp(8));
-            boolean full=HookGate.fullMode();
+            boolean full=HookGate.fullMode(),safe=HookGate.safeMode();
             long left=HookGate.fullModeRemaining();
             notice.setText(full
                     ?(left<0
                         ?"全功能模式：系统界面 Hook 已开启，出现异常请立即回到安全模式。点此查看设置 ›"
                         :"全功能试验中，剩余 "+(left/60)+" 分钟，到期自动回落安全模式。点此查看设置 ›")
-                    :"ColorOS "+BuildKind.colorOsMajor()+" 安全模式：息屏衔接、通知光效、AOD 时钟暂不可用，仅保留壁纸与动画。点此查看设置 ›");
+                    :safe
+                        ?"ColorOS "+BuildKind.colorOsMajor()+" 安全模式：息屏衔接、通知光效、AOD 时钟暂不可用，仅保留壁纸与动画。点此查看设置 ›"
+                        :"系统界面 Hook 已启用（安全模式关闭），出现异常请立即开启安全模式。点此查看设置 ›");
             notice.setOnClickListener(v->activity.startActivity(new Intent(activity,SafeModeActivity.class)));
             screen.addView(notice,new LinearLayout.LayoutParams(-1,-2));
         }
