@@ -34,7 +34,8 @@ final class RootBridge {
      *  so no preference text ever reaches the shell. */
     private static final java.util.Set<String> GATE_KEYS=new java.util.HashSet<>(java.util.Arrays.asList(
             "persist.openalive.hookoff","persist.openalive.safemode",
-            "persist.openalive.full","persist.openalive.full_until"));
+            "persist.openalive.full","persist.openalive.full_until",
+            "persist.openalive.full_from"));
 
     static void setGate(Context context,String key,int value)throws Exception {setProperty(context,key,String.valueOf(value));}
 
