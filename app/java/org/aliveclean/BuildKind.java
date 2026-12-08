@@ -33,6 +33,10 @@ final class BuildKind {
     static boolean colorOs16(){return colorOsMajor()==16;}
     /** Android 16 baseline, used only when the vendor property is unreadable. */
     static boolean android16(){return android.os.Build.VERSION.SDK_INT==36;}
-    static boolean unverifiedVendor(){return colorOs16()||(colorOsMajor()<0&&android16());}
+    /** ColorOS 16 is the baseline this build targets, so it is explicitly not "unverified":
+     *  the gate now starts with safe mode off there, and only an unknown ROM on an Android 16
+     *  kernel still comes up gated. Restoring colorOs16() here brings back the old
+     *  start-in-safe-mode behaviour, which is this module's only automatic boot-loop escape. */
+    static boolean unverifiedVendor(){return colorOsMajor()<0&&android16();}
     private BuildKind(){}
 }

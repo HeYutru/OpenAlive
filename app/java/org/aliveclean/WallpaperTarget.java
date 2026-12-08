@@ -14,7 +14,11 @@ import android.content.Context;
 final class WallpaperTarget {
     private WallpaperTarget(){}
     static ComponentName of(Context context){
-        boolean plain=BuildKind.unverifiedVendor()&&!HookGate.fullMode();
+        // ColorOS 16 stays on the plain component even though it is no longer "unverified":
+        // ambient pairing needs the AMBIENT_WALLPAPER grant, and that only exists while the
+        // system_server hook is installed, i.e. in full mode.
+        boolean gated=BuildKind.colorOs16()||BuildKind.unverifiedVendor();
+        boolean plain=gated&&!HookGate.fullMode();
         return new ComponentName(context,plain?CleanWallpaperSafe.class:CleanWallpaper.class);
     }
 }
