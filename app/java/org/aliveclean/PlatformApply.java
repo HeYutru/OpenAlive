@@ -47,6 +47,7 @@ public final class PlatformApply {
             // In particular, classic mode needs more than writing Setting_AodState=0.
             stage="mode";
             boolean legacyVocabulary=false;
+            int switchStatus=-1;
             try(PlatformProvider aod=new PlatformProvider(PROVIDER,0)){
             Bundle result=aod.call(target==2?"set_aod_display_panoramic_mode":target==1?"set_aod_display_inspiration_mode":"set_aod_display_classic_mode",null,null);
             if(result==null){
@@ -59,6 +60,8 @@ public final class PlatformApply {
                 legacyVocabulary=true;
                 Bundle open=aod.call("set_aod_display_open",null,null);
                 if(open==null)throw new IllegalStateException("ColorOS rejected AOD enable");
+                // C16 answers with apiproxy_biz_switch_status (1 = on) and no biz code at all.
+                switchStatus=open.getInt("apiproxy_biz_switch_status",-1);
             }else{
                 if(result.getInt("apiproxy_biz_code",0)>=400)throw new IllegalStateException("ColorOS rejected the AOD mode: "+result);
                 stage="enable";
@@ -70,8 +73,10 @@ public final class PlatformApply {
             int after=settings.secureInt("Setting_AodState",-1);
             int on=settings.secureInt("Setting_AodSwitchEnable",0);
             if(legacyVocabulary){
-                if(on!=1)throw new IllegalStateException("AOD verification failed: enabled="+on);
-                report=new JSONObject().put("ok",true).put("before",before).put("mode",after).put("legacyVocabulary",true);
+                // The provider's own answer wins: on C16 the Settings mirror can lag the
+                // transaction that set_aod_display_open just executed.
+                if(switchStatus!=1&&on!=1)throw new IllegalStateException("AOD verification failed: switch="+switchStatus+", enabled="+on);
+                report=new JSONObject().put("ok",true).put("before",before).put("mode",after).put("legacyVocabulary",true).put("switch",switchStatus);
             }else{
                 if(after!=target||on!=1)throw new IllegalStateException("AOD verification failed: expected="+target+", actual="+after+", enabled="+on);
                 report=new JSONObject().put("ok",true).put("before",before).put("mode",after);
