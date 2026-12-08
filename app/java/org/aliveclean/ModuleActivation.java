@@ -24,8 +24,12 @@ final class ModuleActivation {
     }
 
     static void request(Context context){
-        try{context.sendBroadcast(new Intent(QUERY).setPackage("com.android.systemui"));}
-        catch(RuntimeException unavailable){android.util.Log.w("OpenAliveModule","SystemUI activation query unavailable",unavailable);}
+        for(String target:new String[]{"com.android.systemui","com.oplus.wallpapers"}){
+            // ColorOS 16 hooks the wallpaper process instead of SystemUI, so the receipt
+            // has to be requested from both; an absent or uninjected target is harmless.
+            try{context.sendBroadcast(new Intent(QUERY).setPackage(target));}
+            catch(RuntimeException unavailable){android.util.Log.w("OpenAliveModule","Activation query unavailable: "+target,unavailable);}
+        }
     }
     static boolean active(Context context){
         try{

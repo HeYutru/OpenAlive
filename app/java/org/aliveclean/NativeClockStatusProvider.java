@@ -53,7 +53,9 @@ public final class NativeClockStatusProvider extends ContentProvider {
     }
     @Override public synchronized Bundle call(String method,String argument,Bundle extras){
         if("hookAnnounce".equals(method)){
-            if(!caller("com.android.systemui"))throw new SecurityException("SystemUI module required");
+            // ColorOS 16 never injects SystemUI; the wallpaper process is the real
+            // scope there, so it is allowed to leave the same receipt.
+            if(!caller("com.android.systemui")&&!caller("com.oplus.wallpapers"))throw new SecurityException("SystemUI or wallpaper module required");
             IBinder owner=extras==null?null:extras.getBinder("owner");
             if(owner==null||!owner.isBinderAlive())throw new IllegalArgumentException("Invalid module runtime");
             try{

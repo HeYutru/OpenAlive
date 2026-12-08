@@ -20,6 +20,7 @@ final class AppliedWallpaper {
         if(!"org.aliveclean".equals(component.getPackageName()))return false;
         switch(component.getClassName()){
             case "org.aliveclean.CleanWallpaper":
+            case "org.aliveclean.CleanWallpaperSafe":
             case "org.aliveclean.XiaomiWallpaper$Earth":
             case "org.aliveclean.XiaomiWallpaper$Moon":
             case "org.aliveclean.XiaomiWallpaper$Mars":

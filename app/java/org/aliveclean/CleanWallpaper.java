@@ -6,7 +6,7 @@ import android.os.Bundle;
 import android.service.wallpaper.WallpaperService;
 import android.view.SurfaceHolder;
 
-public final class CleanWallpaper extends WallpaperService {
+public class CleanWallpaper extends WallpaperService {
     @Override public Engine onCreateEngine(){return new SceneEngine();}
     final class SceneEngine extends Engine implements SceneChannel.Listener {
         RenderLoop renderer;

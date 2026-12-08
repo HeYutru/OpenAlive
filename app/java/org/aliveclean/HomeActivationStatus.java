@@ -2,6 +2,7 @@ package org.aliveclean;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.*;
 import android.view.*;
@@ -33,6 +34,20 @@ final class HomeActivationStatus {
         rootLabel=indicator(row,ui,rootDot,"ROOT 检测中");
         row.setOnClickListener(v->start(true));
         screen.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        if(BuildKind.unverifiedVendor()){
+            TextView notice=new TextView(activity);
+            notice.setTextSize(12);notice.setTextColor(0xffe0a34d);
+            notice.setPadding(dp(24),dp(2),dp(24),dp(8));
+            boolean full=HookGate.fullMode();
+            long left=HookGate.fullModeRemaining();
+            notice.setText(full
+                    ?(left<0
+                        ?"全功能模式：系统界面 Hook 已开启，出现异常请立即回到安全模式。点此查看设置 ›"
+                        :"全功能试验中，剩余 "+(left/60)+" 分钟，到期自动回落安全模式。点此查看设置 ›")
+                    :"ColorOS "+BuildKind.colorOsMajor()+" 安全模式：息屏衔接、通知光效、AOD 时钟暂不可用，仅保留壁纸与动画。点此查看设置 ›");
+            notice.setOnClickListener(v->activity.startActivity(new Intent(activity,SafeModeActivity.class)));
+            screen.addView(notice,new LinearLayout.LayoutParams(-1,-2));
+        }
     }
     private TextView indicator(LinearLayout row,SettingsUi ui,GradientDrawable dot,String text){
         View light=new View(activity);dot.setShape(GradientDrawable.OVAL);dot.setColor(0xff95999f);light.setBackground(dot);
@@ -92,8 +107,9 @@ final class HomeActivationStatus {
     private void show(){
         if(!started||closed)return;
         boolean modulePending=!moduleKnown||(!module&&SystemClock.uptimeMillis()<moduleDeadline);
-        moduleDot.setColor(modulePending?0xff95999f:module?0xff35ba79:0xffee5c5c);
-        moduleLabel.setText(modulePending?"LSP 检测中":module?"LSP 已激活":"LSP 未激活");
+        boolean unverified=BuildKind.unverifiedVendor();
+        moduleDot.setColor(modulePending?0xff95999f:module?0xff35ba79:unverified?0xffe0a34d:0xffee5c5c);
+        moduleLabel.setText(modulePending?"LSP 检测中":module?(unverified?(HookGate.fullMode()?"LSP 已激活（全功能）":"LSP 已激活（C16 安全模式）"):"LSP 已激活"):unverified?"LSP 未注入（C16 安全模式）":"LSP 未激活");
         boolean granted=root==RootAuthorization.Status.GRANTED;
         rootDot.setColor(root==null?0xff95999f:granted?0xff35ba79:0xffee5c5c);
         rootLabel.setText(root==null?"ROOT 检测中":granted?"ROOT 已授权":"ROOT 未授权");

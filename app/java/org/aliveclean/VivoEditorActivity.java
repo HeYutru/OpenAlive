@@ -258,7 +258,7 @@ public final class VivoEditorActivity extends Activity implements TextureView.Su
             WallpaperManager manager=WallpaperManager.getInstance(this);
             previousId=manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM);
             previousLockId=manager.getWallpaperId(WallpaperManager.FLAG_LOCK);awaitingApply=true;
-            pickerResultReliable=WallpaperPicker.open(this,new ComponentName(this,CleanWallpaper.class),20);
+            pickerResultReliable=WallpaperPicker.open(this,WallpaperTarget.of(this),20);
         }catch(RuntimeException e){awaitingApply=false;toast("无法打开应用页面："+e.getMessage());}
     }
     private void commit(){
@@ -270,7 +270,7 @@ public final class VivoEditorActivity extends Activity implements TextureView.Su
         super.onActivityResult(request,result,data);
         if(request==20&&awaitingApply){
             awaitingApply=false;
-            if(WallpaperPicker.applied(WallpaperManager.getInstance(this),new ComponentName(this,CleanWallpaper.class),result,
+            if(WallpaperPicker.applied(WallpaperManager.getInstance(this),WallpaperTarget.of(this),result,
                     pickerResultReliable,previousId,previousLockId))commit();
             else toast("未应用，已保留编辑内容");
             return;

@@ -30,6 +30,39 @@ final class RootBridge {
             throw new IOException("ColorOS clock startup setup failed: "+result.trim());
     }
 
+    /** Flip one of the persisted gate properties. The key and value are validated here
+     *  so no preference text ever reaches the shell. */
+    private static final java.util.Set<String> GATE_KEYS=new java.util.HashSet<>(java.util.Arrays.asList(
+            "persist.openalive.hookoff","persist.openalive.safemode",
+            "persist.openalive.full","persist.openalive.full_until"));
+
+    static void setGate(Context context,String key,int value)throws Exception {setProperty(context,key,String.valueOf(value));}
+
+    /** Numeric-only property write against a fixed key allowlist; never shell text. */
+    static void setProperty(Context context,String key,String value)throws Exception {
+        if(!GATE_KEYS.contains(key))throw new IllegalArgumentException("Unsupported gate key");
+        if(value==null||!value.matches("[0-9]{1,19}"))throw new IllegalArgumentException("Gate value must be numeric");
+        if(android.os.Process.myUid()/100000!=0)throw new IOException("Gate switch supports only the primary user");
+        Process process=new ProcessBuilder("su","0","-c","setprop "+key+" "+value).redirectErrorStream(true).start();
+        StringBuilder output=new StringBuilder();
+        Thread reader=new Thread(()->{
+            try(BufferedReader in=new BufferedReader(new InputStreamReader(process.getInputStream(),"UTF-8"))){
+                for(String line;(line=in.readLine())!=null;){
+                    synchronized(output){if(output.length()<2048)output.append(line).append('\n');}
+                }
+            }catch(IOException ignored){}
+        },"OpenAliveGateOutput");
+        reader.start();
+        if(!process.waitFor(10,TimeUnit.SECONDS)){
+            process.destroyForcibly();throw new IOException("Gate switch timed out");
+        }
+        reader.join(500);
+        if(process.exitValue()!=0){
+            String result;synchronized(output){result=output.toString().trim();}
+            throw new IOException("Gate switch failed: "+result);
+        }
+    }
+
     static String prepareAod(Context context)throws Exception {
         if(android.os.Process.myUid()/100000!=0)throw new IOException("目前仅支持主用户的 ColorOS 息屏配置");
         if(context.getPackageManager().resolveContentProvider("com.oplus.aod.AodMachineHelperProvider",0)==null)throw new IOException("此系统未提供已适配的 ColorOS 息屏接口，请在系统设置中配置");

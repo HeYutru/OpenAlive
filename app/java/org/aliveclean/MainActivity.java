@@ -86,7 +86,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             previousWallpaperId=manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM);
             previousLockId=manager.getWallpaperId(WallpaperManager.FLAG_LOCK);
             awaitingApply=true;
-            pickerResultReliable=WallpaperPicker.open(this,new ComponentName(this,CleanWallpaper.class),20);
+            pickerResultReliable=WallpaperPicker.open(this,WallpaperTarget.of(this),20);
         }catch(RuntimeException e){awaitingApply=false;android.util.Log.e("AliveClean","Wallpaper picker failed",e);toast("无法打开壁纸应用页面："+e.getMessage());}
     }
 
@@ -122,7 +122,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         if(request==20&&awaitingApply){
             awaitingApply=false;
             WallpaperManager manager=WallpaperManager.getInstance(this);
-            if(WallpaperPicker.applied(manager,new ComponentName(this,CleanWallpaper.class),result,
+            if(WallpaperPicker.applied(manager,WallpaperTarget.of(this),result,
                     pickerResultReliable,previousWallpaperId,previousLockId)){
                 commitDraft();
             }else if(result==RESULT_OK)toast("系统未切换到此壁纸，应用没有成功");
