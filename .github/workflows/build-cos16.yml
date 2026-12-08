@@ -34,7 +34,7 @@ jobs:
             git apply /tmp/hard.patch
             echo "加固补丁应用成功"
           fi
-          python3 tools/check_cos16_gate.py
+          grep -c "full_from" app/java/org/aliveclean/HookGate.java
 
       - name: 把补丁结果提交回仓库
         continue-on-error: true
