@@ -50,10 +50,13 @@ final class ColorOsAodClock {
             XC_MethodHook separateClock=new XC_MethodHook(){
                 @Override protected void afterHookedMethod(MethodHookParam p){if(enabled&&!p.hasThrowable())p.setResult(false);}
             };
-            Class<?> oneShot=XposedHelpers.findClass("com.oplus.systemui.keyguard.oneshot.OneShotAnimController",loader);
-            Class<?> oneShotState=XposedHelpers.findClass("com.oplus.systemui.keyguard.oneshot.OneShotAnimState",loader);
-            XposedHelpers.findAndHookMethod(oneShotState,"isOneShotEnabled",separateClock);
-            for(String method:new String[]{"willSupportOneShotForUnlock","willSupportRapidUnlockOneShot","isUnlockOneShotFromClockReady"})
+            // ColorOS 16 dropped this package entirely. It is optional: without it the clock
+            // keeps the stock unlocked-on-clock behaviour, and the mediator hook below still
+            // arrives, which the throw-away-and-disable path would have skipped.
+            Class<?> oneShot=XposedHelpers.findClassIfExists("com.oplus.systemui.keyguard.oneshot.OneShotAnimController",loader);
+            Class<?> oneShotState=XposedHelpers.findClassIfExists("com.oplus.systemui.keyguard.oneshot.OneShotAnimState",loader);
+            if(oneShotState!=null)XposedHelpers.findAndHookMethod(oneShotState,"isOneShotEnabled",separateClock);
+            if(oneShot!=null)for(String method:new String[]{"willSupportOneShotForUnlock","willSupportRapidUnlockOneShot","isUnlockOneShotFromClockReady"})
                 XposedHelpers.findAndHookMethod(oneShot,method,separateClock);
             Class<?> mediator=XposedHelpers.findClass("com.oplus.systemui.keyguard.OplusKeyguardViewMediatorExImpl",loader);
             XposedHelpers.findAndHookMethod(mediator,"keyguardGone",new XC_MethodHook(){
