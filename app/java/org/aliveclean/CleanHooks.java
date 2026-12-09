@@ -20,11 +20,12 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  *     by the framework loader of SystemUI / system_server — an exception escaping it is
  *     a process-wide failure, i.e. a restart loop.
  *  2. The ambient-wallpaper permission adapter only answers the framework's own binding
- *     check (uid 1000). Answering every caller turned a one-line compatibility shim into
- *     a global permission bypass. */
+ *     check (uid 1000) and this app's own probe. Answering every caller turned a one-line
+ *     compatibility shim into a global permission bypass. */
 public final class CleanHooks implements IXposedHookLoadPackage {
     private static boolean ambientHooked;
     private static boolean callerLogged;
+    private static int appUid=-1;
 
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p){
         try{
@@ -63,28 +64,48 @@ public final class CleanHooks implements IXposedHookLoadPackage {
         if(systemServer){
             if(!HookGate.systemServerAllowed()){HookGate.reportSafe(packageName);return;}
             attempt("ambient bridge",()->{if(!ambientHooked){ambientBridge();ambientHooked=true;}});
-            // Verified against this phone's WallpaperManagerService and IPackageManagerBase Smali.
-            // Binding checks this exact permission independently of supportsAmbientMode().
+            // WallpaperManagerService checks this exact permission independently of
+            // supportsAmbientMode(); the hook only answers that check.
             attempt("ambient permission adapter",()->{
-                Class<?> base=XposedHelpers.findClassIfExists("com.android.server.pm.IPackageManagerBase",p.classLoader);
-                if(base==null){XposedBridge.log("AliveClean: ambient permission adapter unavailable on this framework");return;}
-                XposedHelpers.findAndHookMethod(base,"checkPermission",String.class,String.class,int.class,new XC_MethodHook(){
-                    @Override protected void beforeHookedMethod(MethodHookParam call){
-                        if(!"android.permission.AMBIENT_WALLPAPER".equals(call.args[0]))return;
-                        if(!"org.aliveclean".equals(call.args[1]))return;
-                        // Only the framework's own binding check may be answered. A caller
-                        // identity other than system is left to the real package manager.
-                        int caller=Binder.getCallingUid();
-                        if(caller!=Process.SYSTEM_UID){
-                            if(!callerLogged){
-                                callerLogged=true;
-                                XposedBridge.log("AliveClean: ambient permission asked by uid "+caller+", left to PackageManager");
+                // The binding check lives in a different class from release to release:
+                // IPackageManagerBase since 13, the impl class before that. Hook whichever
+                // exists, and say which one landed - an adapter that silently missed is
+                // indistinguishable from a wallpaper the picker refused.
+                String[] candidates={
+                    "com.android.server.pm.IPackageManagerBase",
+                    "com.android.server.pm.PackageManagerService$IPackageManagerImpl",
+                    "com.android.server.pm.PackageManagerService"
+                };
+                for(String name:candidates){
+                    Class<?> host=XposedHelpers.findClassIfExists(name,p.classLoader);
+                    if(host==null)continue;
+                    try{
+                        XposedHelpers.findAndHookMethod(host,"checkPermission",String.class,String.class,int.class,new XC_MethodHook(){
+                            @Override protected void beforeHookedMethod(MethodHookParam call){
+                                if(!"android.permission.AMBIENT_WALLPAPER".equals(call.args[0]))return;
+                                if(!"org.aliveclean".equals(call.args[1]))return;
+                                // Two identities may be answered: the framework's own binding
+                                // check (system_server, uid 1000) and this app asking the same
+                                // question on its own behalf to pick a component. Anyone else
+                                // is left to the real package manager.
+                                int caller=Binder.getCallingUid();
+                                if(caller!=Process.SYSTEM_UID&&caller!=appUid(p.classLoader)){
+                                    if(!callerLogged){
+                                        callerLogged=true;
+                                        XposedBridge.log("AliveClean: ambient permission asked by uid "+caller+", left to PackageManager");
+                                    }
+                                    return;
+                                }
+                                call.setResult(android.content.pm.PackageManager.PERMISSION_GRANTED);
                             }
-                            return;
-                        }
-                        call.setResult(android.content.pm.PackageManager.PERMISSION_GRANTED);
+                        });
+                        XposedBridge.log("AliveClean: ambient permission adapter on "+name);
+                        return;
+                    }catch(Throwable unusable){
+                        XposedBridge.log("AliveClean: ambient permission adapter cannot hook "+name+": "+unusable);
                     }
-                });
+                }
+                XposedBridge.log("AliveClean: ambient permission adapter unavailable on this framework");
             });
             {if(Diagnostics.TRACE)XposedBridge.log("AliveClean: platform hooks v26 loaded in "+packageName);}
             return;
@@ -102,6 +123,19 @@ public final class CleanHooks implements IXposedHookLoadPackage {
         }catch(Throwable unavailable){
             XposedBridge.log("AliveClean: "+label+" unavailable on this build: "+unavailable);
         }
+    }
+
+    /** uid of this module, resolved inside system_server so the app's own permission probe
+     *  can be answered without opening the adapter to every caller. -1 when unresolvable,
+     *  which simply narrows the adapter back to the framework's binding check. */
+    private static int appUid(ClassLoader loader){
+        if(appUid>=0)return appUid;
+        try{
+            Object manager=XposedHelpers.callStaticMethod(XposedHelpers.findClass("android.app.AppGlobals",loader),"getPackageManager");
+            Object uid=XposedHelpers.callMethod(manager,"getPackageUid","org.aliveclean",0L,0);
+            if(uid instanceof Integer&&(Integer)uid>=0)appUid=(Integer)uid;
+        }catch(Throwable unresolved){appUid=-1;}
+        return appUid;
     }
 
     private static void ambientBridge(){

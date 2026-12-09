@@ -1,6 +1,8 @@
 <resources>
   <string name="description">本地照片 · 息屏、锁屏与桌面连贯过渡</string>
-    <!-- ColorOS 16 默认作用域：仅壁纸进程与模块自身。系统框架(android)与系统界面
-         (com.android.systemui) 不再默认勾选；ColorOS 17 用户需在 LSPosed 中手动补勾这两项。 -->
-    <string-array name="xposed_scope"><item>org.aliveclean</item><item>com.oplus.wallpapers</item></string-array>
+    <!-- 默认作用域：模块自身、壁纸进程、系统界面与系统框架。
+         SystemUI 提供息屏/锁屏的衔接动画；android 提供 AMBIENT_WALLPAPER 的绑定放行，
+         两者缺一，息屏衔接与 ambient 壁纸都不成立。作用域在此写全，实际是否注入仍由
+         HookGate（安全模式、kill switch、60 分钟窗口）逐进程判定。 -->
+    <string-array name="xposed_scope"><item>org.aliveclean</item><item>com.oplus.wallpapers</item><item>com.android.systemui</item><item>android</item></string-array>
 </resources>
