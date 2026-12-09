@@ -86,7 +86,7 @@ final class RootBridge {
             JSONObject json=new JSONObject(line.substring(13));
             if(process.exitValue()==0&&json.optBoolean("ok")){
                 String base=json.optBoolean("legacyVocabulary")
-                    ?"壁纸已应用，已开启息屏显示（本系统没有全景息屏，显示方式保持不变）"
+                    ?"壁纸已应用，已开启息屏显示（本系统没有按风格切换的接口，显示方式由系统界面决定）"
                     :"壁纸已应用，已开启全景息屏";
                 return json.optBoolean("backgroundAllowed")
                     ?base+"，并允许后台运行"
