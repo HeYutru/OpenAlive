@@ -17,7 +17,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  *
  *  1. Nothing thrown out of here may reach the host process. Installers are isolated one
  *     by one, and the whole route is wrapped again, because handleLoadPackage is called
- *     by the framework loader of SystemUI / system_server — an exception escaping it is
+ *     by the framework loader of SystemUI / system_server - an exception escaping it is
  *     a process-wide failure, i.e. a restart loop.
  *  2. The ambient-wallpaper permission adapter only answers the framework's own binding
  *     check (uid 1000) and this app's own probe. Answering every caller turned a one-line
@@ -64,6 +64,9 @@ public final class CleanHooks implements IXposedHookLoadPackage {
         if(systemServer){
             if(!HookGate.systemServerAllowed()){HookGate.reportSafe(packageName);return;}
             attempt("ambient bridge",()->{if(!ambientHooked){ambientBridge();ambientHooked=true;}});
+            // The home slot is FLAG_SYSTEM; pinning our component there is what made the lock
+            // screen and AOD follow the home wallpaper.
+            attempt("lock-only wallpaper",()->LockOnlyWallpaper.install(p.classLoader));
             // WallpaperManagerService checks this exact permission independently of
             // supportsAmbientMode(); the hook only answers that check.
             attempt("ambient permission adapter",()->{
