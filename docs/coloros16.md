@@ -1,116 +1,94 @@
 # ColorOS 16 适配说明
 
-## 基线
+分支 `dev/cos16`，基线 `Maga-King/OpenAlive@b4c3069a28e51ff6c38ee97664be8f4d6fa9262b`（2026-11-20）。本文描述当前状态；逆日变更过程见本地 `docs/coloros16-history.md`。
 
-| 项 | 值 |
+## 目标
+
+在 ColorOS 16（Android 16，SDK 36）+ LSPosed Vector 上让模块真正可用：息屏（AOD）开关、息屏壁纸、锁屏/息屏衔接，以及上游已有的桌面动态效果。不变量是**不能把手机变成开机循环**——任何新打开的系统进程都必须有进程级的止损手段。
+
+## 准入链
+
+作用域（`app/res/values/strings.xml`）四项全开：
+
+| 进程 | 提供的能力 |
 |---|---|
-| 上游仓库 | https://github.com/Maga-King/OpenAlive |
-| 基线 commit | `b4c3069`（Adapt panoramic sleep handoff listener lookup across ColorOS 17.0.1） |
-| 工作分支 | `dev/cos16` |
-| 目标机型 | ColorOS 16 / Android 16（SDK 36）+ LSPosed Vector |
+| `org.aliveclean` | 模块自身 UI、场景配置、`SceneProvider` |
+| `com.oplus.wallpapers` | 壁纸进程内的应用策略、字体能力、激活回执 |
+| `com.android.systemui` | 息屏/锁屏衔接、通知光效、AOD 时钟 |
+| `android`（system_server） | `AMBIENT_WALLPAPER` 绑定放行 |
 
-## 一、准入判定（`HookGate`）
+作用域写全不等于无条件注入。`CleanHooks` 每进一个进程先过 `HookGate`：
 
-四个持久属性，全部不依赖 Context，在 `handleLoadPackage` 第一行即可求值：
+- `persist.openalive.hookoff=1`：任何进程都不装，最高优先级；
+- `persist.openalive.safemode=1`：安全模式；ColorOS 16 默认**关**；
+- `persist.openalive.full=1`：永久全功能；
+- `persist.openalive.full_from` / `full_until`：试验窗口，墙钟到期自动失效、不跨重启、上限 1 小时（`MAX_WINDOW=3600`）。
 
-| 属性 | 含义 |
+每个 installer 都包在 `attempt()` 内，整条路由外层再 `catch(Throwable)`：某个类在 C16 上不存在，只丢那一项功能并写一行日志，不会把 SystemUI 或 system_server 带走。
+
+## 壁纸组件：运行时探测
+
+`AMBIENT_WALLPAPER` 是签名级权限，普通应用拿不到；ColorOS 在绑定时会独立检查它。上游的做法是在 system_server 里把这个检查答成 GRANTED。
+
+本分支保留同一处 Hook，但把它同时当作**探测源**：`WallpaperTarget.ambientReady()` 直接调用 `checkPermission(AMBIENT_WALLPAPER, org.aliveclean)`——与 `WallpaperManagerService` 问的同一个问题。
+
+- 授予 → 使用 ambient 组件 `CleanWallpaper`（`wallpaper.xml`，`supportsAmbientMode=true`），锁屏与息屏配对成立；
+- 未授予（作用域没勾 `android`、开了 kill switch、或框架换了落点）→ 自动退回 `CleanWallpaperSafe`（`wallpaper_nonambient.xml`），壁纸照常应用，只是没有配对。
+
+这样选择组件的好处是 picker 不会给出一个系统马上要拒绝的组件，也不会出现"应用成功但壁纸没换"。
+
+适配器本身按候选类探测，命中哪条记哪条：
+
+1. `com.android.server.pm.IPackageManagerBase`（Android 13+）
+2. `com.android.server.pm.PackageManagerService$IPackageManagerImpl`
+3. `com.android.server.pm.PackageManagerService`
+
+只回答两个调用方：`uid 1000`（框架自身）与模块自己的 uid（供上面的探测）；其他调用一律交回真实包管理器，避免变成全局权限绕过。
+
+## ColorOS 16 的 SystemUI 取证
+
+设备 `SystemUI.apk`：87,433,216 B，7 个 dex。源码里 76 个硬编码的 SystemUI 侧类名，48 个命中。衔接主干：
+
+| 类 / 成员 | 结果 |
 |---|---|
-| `persist.openalive.hookoff` | 紧急开关，1 = 任何进程都不装 Hook |
-| `persist.openalive.safemode` | 安全模式；ColorOS 16 上**默认关**（2026-12-08 起） |
-| `persist.openalive.full` | 1 = 永久全功能，无到期保护 |
-| `persist.openalive.full_from` / `full_until` | 限时试验窗口（起点 / 截止，epoch 秒） |
+| `aod.display.SmoothTransitionController` | 存在 |
+| `updateCurrentUiState` / `shouldWindowBeTransparent` | 4 / 5 处 |
+| 字段 `isSupportSmoothTransition`、`gotoDozeWithOff`、`currentUiState` | 存在 |
+| `keyguard.anim.OplusKeyguardAppearAnimControllerImpl` + `$PanoramicAodAppearAnimRunner` | 存在 |
+| `playPanoramicRemoteAnimation` | 4 处 |
+| `keyguard.ui.interactor.OplusKgdMaskInteractor`、`aod.anim.OplusAODMaskAnimController`、`keyguard.anim.OplusKgdAnimParams$PanelPanoramic` | 存在 |
+| `aod.aodclock.constant.AodData` + `mAodOptionsMgr` + `isCurrentAodSwitchEnable` | 存在 |
+| 场景串 `PANORAMIC_AOD` / `WORKSHOP_AOD` / `NORMAL_AOD` | 53 / 2 / 3 处 |
+| `keyguard.oneshot.OneShotAnimController` / `OneShotAnimState` | 不存在（C16 移除该包） |
+| `keyguard.watcher.OplusKgdImmersiveController` | 不存在（无任何 OPPO Immersive 类） |
 
-判定式为 `!hookOff() && !safeMode() && (!unverifiedVendor() || fullMode())`。`windowActive()` 需同时满足：未到期、有起点、跨度 ≤ 1 小时、起点不早于本次开机时刻（`now - SystemClock.elapsedRealtime()`）。第 4 条保证**窗口不跨重启**，断电/崩溃重启后开机一律安全模式。
+结论：息屏衔接在 C16 上是**能用**的，此前不可用只是因为作用域没勾、壁纸走的是非 ambient 变体。两处真实缺口——沉浸背景与时钟帧交接——只影响对应功能，`ColorOsAodClock` 已把 `oneshot` 改为可选，缺类不再连累后面的 `keyguardGone` Hook。
 
-`BuildKind.unverifiedVendor()` 在 2026-12-08 之后**不再包含 ColorOS 16**，只有“ROM 版本读不出 + SDK 36”才默认门禁。代价是失去自动回退，退路变为三条手动路径：应用内安全模式开关、`setprop persist.openalive.hookoff 1`、LSPosed 管理器取消作用域。
+## ColorOS 16 的 AOD provider
 
-## 二、作用域与壁纸组件
+authority 未变：`content://com.oplus.aod.AodMachineHelperProvider`（`.proxy.` 实现，Epona RPC 壳）。
 
-- 默认作用域：`org.aliveclean` + `com.oplus.wallpapers`，不含 `android` / `com.android.systemui`。
-- 因为 `IPackageManagerBase.checkPermission` 的 `AMBIENT_WALLPAPER` 放行不会发生（签名级权限，上游靠 system_server Hook 绕过），C16 必须使用非 ambient 壁纸组件 `CleanWallpaperSafe`（`wallpaper_nonambient.xml`，`supportsAmbientMode="false"`）。用 ambient 组件会被 ColorOS 静默拒绝绑定：预览显示“应用成功”，壁纸其实没换。
-- `WallpaperTarget.of()` 负责选路：ColorOS 16 在非全功能模式下固定用 `CleanWallpaperSafe`，全功能模式才切回 `CleanWallpaper`。
-
-## 三、崩溃隔离
-
-上游每个 installer 都是裸 `findAndHookMethod`，目标方法缺失时异常会从 `handleLoadPackage` 抛出，导致该进程每次启动都崩——这是最典型的开机循环成因。现在：
-
-- 每个 installer 包进 `attempt(label, ...)`，单个入口点缺失只丢对应功能并写 `AliveClean: <label> unavailable on this build: ...`；
-- `handleLoadPackage` 外层再包一层 `catch(Throwable)`，任何漏网异常只写一行 `AliveClean: load aborted in <pkg>`；
-- `checkPermission` 适配器只回答 `Binder.getCallingUid() == Process.SYSTEM_UID` 的调用，其余记录一次后交给真实 PackageManager。
-
-## 四、ColorOS 16 息屏（AOD）接口实测（2026-12-08）
-
-模块原本通过 `content://com.oplus.aod.AodMachineHelperProvider` 调 ColorOS 17 的三条路由，真机上全部返回 `Result: null`。排查结论：**接口词表换代**。
-
-### provider 仍在
-
-```
-[com.oplus.aod.AodMachineHelperProvider]:
-  Provider{38794b0 com.oplus.aod/.proxy.AodMachineHelperProvider}
-```
-
-authority 名与模块常量一致，无需修改。同包另有 `AodSettingProvider`、`AodDynamicClassicsProvider`、`AodDynamicProvider` 与 `com.oplus.epona.internal.EponaProvider`（`.proxy.` 前缀说明这是 Epona RPC 代理壳）。
-
-### dex 字符串核对
-
-对设备导出的 `com.oplus.aod`（41,241,384 B，单 `classes.dex` 6,568,684 B，全量扫描）：
-
-| 字符串 | 是否存在 |
+| 路由 | 结果 |
 |---|---|
-| `set_aod_display_open` / `_close` | ✅ 可调用路由 |
-| `set_aod_display_always_mode` / `_timing_mode` / `_energy_saving_mode` | ✅ 存在，但是取值字符串，**调用返回 null** |
-| `set_aod_display_panoramic_mode` / `_inspiration_mode` / `_classic_mode` | ❌ 零命中 |
-| `get_aod_display_*` | ❌ 零命中（无查询路由） |
-| `apiproxy_biz_code` | ✅ 存在，但 C16 开关调用不返回该字段 |
+| `set_aod_display_open` | 可调用，返回 `apiproxy_biz_switch_status=1` |
+| `set_aod_display_close` | 可调用，返回 0 |
+| `set_aod_display_timing_mode` | 返回 `Result: null`（只是取值字符串） |
+| `set_aod_display_panoramic_mode` / `_inspiration_mode` / `_classic_mode` | AOD 应用 dex 零命中 |
 
-`aod_display_mode`、`aod_display_text`、`aod_display_style_horizontal/_vertical` 是设置卡片的键名；`panoramic_aod_support` 只是特性开关；`ClassicsActivity`、`InspirationAod` 属应用内部 UI。
+`Setting_AodState` 在 C16 退化为 0/1 开关镜像，不再是风格索引；因此 `PlatformApply` 的判断改为以 provider 自己的 `apiproxy_biz_switch_status` 为准，`Setting_AodSwitchEnable` 只作兜底。缺三条风格路由时报告带 `legacyVocabulary`，Toast 说明"显示方式由系统界面决定"，不再断言"没有全景"（SystemUI 侧 `PANORAMIC_AOD` 仍在）。
 
-### 调用实测
+## 风险与退路
 
-```bash
-su -c content call --uri content://com.oplus.aod.AodMachineHelperProvider --method set_aod_display_open
-su -c content call --uri content://com.oplus.aod.AodMachineHelperProvider --method set_aod_display_close
-su -c content call --uri content://com.oplus.aod.AodMachineHelperProvider --method set_aod_display_timing_mode
-su -c settings get secure Setting_AodState
-su -c settings get secure Setting_AodSwitchEnable
-```
+- SystemUI 注入失败的表现是系统界面反复重启，不是黑砖。停手三条：安全模式开关、`su -c setprop persist.openalive.hookoff 1`、LSPosed 管理器取消作用域。
+- system_server 只有 `checkPermission` 一处 Hook，与 SystemUI 的注入互不依赖。
+- 诊断：`su -c setprop persist.openalive.trace 1`，重启后看 logcat 的 `AliveClean:` 行。应能看到 `ambient permission adapter on <class>`、`platform hooks v26 loaded in com.android.systemui`；失败项会由 `attempt()` 或 `ColorOsBridge.failure()` 点名。
 
-| 方法 | 返回 | 含义 |
-|---|---|---|
-| `set_aod_display_open` | `Bundle{apiproxy_biz_switch_status=1, switch_status_new=true, apiproxy_biz_switch_open_api=open_screen_off_display_switch, ...}` | 开成功 |
-| `set_aod_display_close` | `Bundle{apiproxy_biz_switch_status=0, switch_status_new=false, ...}` | 关成功 |
-| `set_aod_display_timing_mode` | `Result: null` | 不可调用 |
+## 静态门禁
 
-返回体中的 `apiproxy_biz_jump_data` 指向 `com.oplus.aod.ACTION_AOD_HOME_ACTIVITY`，说明这套接口本用于系统设置的息屏卡片，显示时长只能在该界面修改。
+`python3 tools/check_cos16_gate.py` → `COS16_GATE_OK checks=12`：kill switch 先于安装、SystemUI/system_server 分支必须过 `HookGate`、未验证厂商硬失败、作用域必须含四个进程、试验窗口不跨重启且 ≤1 小时、壁纸组件必须由运行时探测决定、ambient 适配器必须按候选类探测且只答两个 uid。
 
-### `Setting_AodState` 语义变化
+## 仍未验证
 
-C15 及以前它是 0/1/2 的风格索引（经典/灵感/全景）。C16 实测：`set_aod_display_open` 后 `Setting_AodState=1`、`Setting_AodSwitchEnable=1`，与 `switch_status=1` 一致，只在 0/1 之间变化——已退化为开关镜像。
-
-因此 `PlatformApply` 原有的 `if(after!=target||on!=1)`（`target` 可能为 2）在 C16 上永不成立，必须走回退分支。
-
-### 代码决策
-
-`PlatformApply` 分两条路：
-
-1. 先按 C17 方法名调用，返回 `null` 即进入 C16 分支；
-2. C16 分支只发 `set_aod_display_open`，**不碰显示时长**（`always_mode` 会让 AOD 常亮，明显费电），成功判据以 provider 返回的 `apiproxy_biz_switch_status==1` 为准，`Setting_AodSwitchEnable` 仅作兜底；
-3. 报告带 `"legacyVocabulary":true`，`RootBridge` 据此把 Toast 改为“已开启息屏显示（本系统没有全景息屏，显示方式保持不变）”。
-
-### C16 能力边界
-
-| 能力 | C16 | 依据 |
-|---|---|---|
-| 开 / 关 AOD | ✅ | `set_aod_display_open` / `_close` 均返回 `switch_status` |
-| 全景 / 灵感 / 经典 风格切换 | ❌ | dex 零命中；`Setting_AodState` 已退化为开关镜像 |
-| 显示时长（全天 / 定时 / 节能） | ⚠️ 仅系统界面可改 | 三个 mode 名调不动，入口为 `ACTION_AOD_HOME_ACTIVITY` |
-
-## 五、首页状态灯
-
-`ModuleActivation.announce()` 原本只在 SystemUI 进程注册，C16 不注入 systemui 时链路走不通、灯永远不亮。现在由 `WallpaperActivationHook` 在 `com.oplus.wallpapers` 进程补发同一张回执，`NativeClockStatusProvider` 的 `hookAnnounce` 接受该包名。前提是作用域勾了 `com.oplus.wallpapers`；只勾模块自身时灯显示未注入，这是真实状态。
-
-## 六、仍未验证
-
-- SystemUI 侧 20 余个 `com.oplus.systemui.*` 私有类的签名漂移未逐条核对，需要 C16 的 `SystemUI.apk`。缺方法时只会丢功能（已由 `attempt()` 隔离），不会带崩进程。
-- 投屏 / 多屏场景没有主动检测，理论上存在壁纸端黑屏或撕裂的可能。
-- 16 KB 页对齐已实测：三个 `.so` 的 ELF `LOAD` 对齐均为 `0x4000`，`zipalign -c -P 16 -v 4` 校验通过。
+- 真机上的实际衔接动画、通知光效、AOD 时钟表现（类与方法存在，不等于签名与调用约定完全一致）。
+- 后台白名单（`power_control_add_white_list`）、冻帧（`oplus_freeze`）、动作权限（`direction_sensors`）三项在 C16 上的可用性。
+- 投屏/多屏场景下的壁纸端表现。
